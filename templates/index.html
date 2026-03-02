@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Face Mask Detection AI</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+body {
+    font-family: 'Segoe UI', sans-serif;
+    background: linear-gradient(135deg, #4e73df, #1cc88a);
+    margin: 0;
+    color: white;
+    text-align: center;
+}
+
+h1 {
+    margin: 15px 0;
+}
+
+.container {
+    background: white;
+    color: black;
+    width: 90%;
+    max-width: 800px;
+    margin: 20px auto;
+    padding: 20px;
+    border-radius: 20px;
+    box-shadow: 0 15px 30px rgba(0,0,0,0.3);
+}
+
+.flex {
+    display: flex;
+    gap: 20px;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.section {
+    flex: 1;
+    min-width: 250px;
+}
+
+video, img {
+    width: 100%;
+    max-height: 260px;
+    border-radius: 15px;
+    object-fit: cover;
+}
+
+button {
+    margin-top: 10px;
+    padding: 8px 18px;
+    border: none;
+    border-radius: 8px;
+    background: #4e73df;
+    color: white;
+    font-size: 14px;
+    cursor: pointer;
+    transition: 0.3s;
+}
+
+button:hover {
+    background: #2e59d9;
+    transform: scale(1.05);
+}
+
+#retakeBtn {
+    display: none;
+    background: #858796;
+}
+
+.result-box {
+    margin-top: 15px;
+    padding: 14px;
+    border-radius: 12px;
+    font-size: 22px;
+    font-weight: bold;
+    display: none;
+    animation: pop 0.5s ease;
+}
+
+/* Result Colors */
+.mask { background: #d4edda; color: #155724; }
+.nomask { background: #f8d7da; color: #721c24; }
+.incorrect { background: #fff3cd; color: #856404; }
+.noface { background: #d1ecf1; color: #0c5460; }
+
+/* Spinner */
+.spinner {
+    display: none;
+    margin-top: 10px;
+}
+
+.loader {
+    border: 5px solid #f3f3f3;
+    border-top: 5px solid #4e73df;
+    border-radius: 50%;
+    width: 40px;
+    height: 40px;
+    animation: spin 1s linear infinite;
+    margin: auto;
+}
+
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+@keyframes pop {
+    0% { transform: scale(0.8); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+/* Mobile */
+@media(max-width:600px){
+    h1 { font-size: 20px; }
+    .result-box { font-size: 18px; }
+}
+</style>
+</head>
+
+<body>
+
+<h1>😷 Face Mask Detection AI</h1>
+
+<div class="container">
+
+<div class="flex">
+
+    <!-- Camera Section -->
+    <div class="section">
+        <video id="video" autoplay></video>
+        <img id="preview" style="display:none;">
+        <br>
+        <button id="captureBtn" onclick="capture()">Take Photo</button>
+        <button id="retakeBtn" onclick="retake()">Retake</button>
+    </div>
+
+    <!-- Upload Section -->
+    <div class="section">
+        <h3>Upload Image</h3>
+        <input type="file" id="upload" accept="image/*"><br>
+        <button onclick="uploadImage()">Upload & Detect</button>
+    </div>
+
+</div>
+
+<div class="spinner" id="spinner">
+    <div class="loader"></div>
+    <p>Detecting...</p>
+</div>
+
+<div id="resultBox" class="result-box"></div>
+
+</div>
+
+<!-- Sound Effects -->
+<audio id="successSound" src="https://www.soundjay.com/buttons/sounds/button-3.mp3"></audio>
+<audio id="errorSound" src="https://www.soundjay.com/buttons/sounds/button-10.mp3"></audio>
+
+<script>
+const video = document.getElementById("video");
+const preview = document.getElementById("preview");
+const resultBox = document.getElementById("resultBox");
+const spinner = document.getElementById("spinner");
+const captureBtn = document.getElementById("captureBtn");
+const retakeBtn = document.getElementById("retakeBtn");
+const successSound = document.getElementById("successSound");
+const errorSound = document.getElementById("errorSound");
+
+let stream;
+
+function startCamera() {
+    navigator.mediaDevices.getUserMedia({ video: true })
+    .then(s => {
+        stream = s;
+        video.srcObject = stream;
+    });
+}
+
+startCamera();
+
+function stopCamera() {
+    if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+    }
+}
+
+function capture() {
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(video, 0, 0);
+
+    stopCamera();
+    captureBtn.style.display = "none";
+    retakeBtn.style.display = "inline-block";
+
+    sendToServer(canvas.toDataURL("image/jpeg"));
+}
+
+function retake() {
+    resultBox.style.display = "none";
+    preview.style.display = "none";
+    video.style.display = "block";
+    captureBtn.style.display = "inline-block";
+    retakeBtn.style.display = "none";
+    startCamera();
+}
+
+function uploadImage() {
+    const file = document.getElementById("upload").files[0];
+    if (!file) {
+        alert("Select image first");
+        return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        sendToServer(e.target.result);
+    };
+    reader.readAsDataURL(file);
+}
+
+function sendToServer(imageData) {
+    spinner.style.display = "block";
+    resultBox.style.display = "none";
+
+    fetch("/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: imageData })
+    })
+    .then(res => res.json())
+    .then(data => {
+
+        spinner.style.display = "none";
+        resultBox.style.display = "block";
+        resultBox.className = "result-box";
+
+        let result = data.result.toUpperCase();
+        let icon = "";
+
+        if (result.includes("WITH MASK")) {
+            resultBox.classList.add("mask");
+            icon = "✔️ ";
+            successSound.play();
+        }
+        else if (result.includes("WITHOUT MASK")) {
+            resultBox.classList.add("nomask");
+            icon = "❌ ";
+            errorSound.play();
+        }
+        else if (result.includes("INCORRECT")) {
+            resultBox.classList.add("incorrect");
+            icon = "⚠️ ";
+            errorSound.play();
+        }
+        else {
+            resultBox.classList.add("noface");
+            icon = "👤 ";
+        }
+
+        resultBox.innerText = icon + result;
+
+        if (data.image) {
+            video.style.display = "none";
+            preview.src = data.image;
+            preview.style.display = "block";
+        }
+    });
+}
+</script>
+
+</body>
+</html>
